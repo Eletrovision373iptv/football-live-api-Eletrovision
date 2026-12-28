@@ -1,5 +1,7 @@
+
 import { Request, Response } from 'express';
 import { fotmobService } from '../services/fotmob.service';
+import { getLiveMatches } from '../services/dadosfutebol.service';
 import { config } from '../config/env';
 import { sendSuccess, sendError } from '../utils/response';
 import { CACHE_SHORT, CACHE_MEDIUM } from '../middleware/cache';
@@ -7,6 +9,7 @@ import { CACHE_SHORT, CACHE_MEDIUM } from '../middleware/cache';
 const matchId = (req: Request) => String(req.params.id || '').trim();
 const tz = (req: Request) => (req.query.timezone as string) || config.defaultTimezone;
 const cc = (req: Request) => (req.query.ccode3 as string) || config.defaultCcode3;
+
 const needId = (res: Response, id: string): boolean => {
   if (!id) {
     sendError(res, 'Match ID is required', 400);
@@ -16,10 +19,10 @@ const needId = (res: Response, id: string): boolean => {
 };
 
 export const matchController = {
-  getLive: async (req: Request, res: Response) => {
+  getLive: async (_req: Request, res: Response) => {
     try {
-      const data = await fotmobService.getLiveMatches(tz(req), cc(req));
-      sendSuccess(res, data, 'fotmob', CACHE_SHORT);
+      const data = await getLiveMatches();
+      sendSuccess(res, data, 'dadosfutebol', CACHE_SHORT);
     } catch (error: any) {
       console.error('[MatchController] getLive error:', error.message);
       sendError(res, 'Failed to fetch live matches');
