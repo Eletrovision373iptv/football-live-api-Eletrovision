@@ -1,6 +1,6 @@
 
 import { Request, Response } from 'express';
-import { fotmobService } from '../services/fotmob.service';
+import { getMatchesForCard } from '../services/dadosfutebol.service';
 import { config } from '../config/env';
 import { sendSuccess, sendError } from '../utils/response';
 import { CACHE_MEDIUM } from '../middleware/cache';
@@ -62,46 +62,74 @@ function formatMatchDate(utcTime: string, timezone: string) {
 }
 
 function mapMatch(match: any, league: any, timezone: string) {
-  const status = match?.status || {};
+  const statusOriginal =
+    typeof match?.status === 'string'
+      ? match.status
+      : '';
 
   const aoVivo =
     match?.isLive === true ||
-    status.ongoing === true ||
-    (status.started === true &&
-      status.finished !== true &&
-      status.cancelled !== true);
+    statusOriginal === 'ao_vivo';
+
+  const encerrado = statusOriginal === 'encerrado';
 
   let situacao = 'agendado';
 
-  if (status.finished === true) {
+  if (encerrado) {
     situacao = 'encerrado';
   } else if (aoVivo) {
     situacao = 'ao_vivo';
   }
 
-  const placarDisponivel =
-    status.started === true ||
-    status.finished === true ||
-    aoVivo;
+  const placarDisponivel = aoVivo || encerrado;
 
-  const dataHora = formatMatchDate(status.utcTime || '', timezone);
+  const dataHora = formatMatchDate(
+    match?.data_hora_realizacao ||
+    match?.data_hora ||
+    match?.data ||
+    '',
+    timezone
+  );
+
+  const mandante = match?.time_mandante || match?.home || {};
+  const visitante = match?.time_visitante || match?.away || {};
 
   return {
     id: String(match?.id || ''),
-    competicao: league?.name || 'Outros',
-    img_competicao_url: league?.logo || '',
+    competicao:
+      league?.name ||
+      match?.campeonato?.nome ||
+      'Outros campeonatos',
+    img_competicao_url:
+      league?.logo ||
+      match?.campeonato?.logo_url ||
+      '',
     data_jogo: dataHora.data_jogo,
     horario: dataHora.horario,
-    time1: match?.home?.name || '',
-    time2: match?.away?.name || '',
-    img_time1_url: match?.home?.logo || '',
-    img_time2_url: match?.away?.logo || '',
+    time1: mandante?.nome || mandante?.name || '',
+    time2: visitante?.nome || visitante?.name || '',
+    img_time1_url:
+      mandante?.escudo_url ||
+      mandante?.logo ||
+      '',
+    img_time2_url:
+      visitante?.escudo_url ||
+      visitante?.logo ||
+      '',
     status: situacao,
     placar_time1: placarDisponivel
-      ? String(match?.home?.score ?? '')
+      ? String(
+          match?.placar_mandante ??
+          match?.homeScore ??
+          ''
+        )
       : '',
     placar_time2: placarDisponivel
-      ? String(match?.away?.score ?? '')
+      ? String(
+          match?.placar_visitante ??
+          match?.awayScore ??
+          ''
+        )
       : '',
     canais: [],
   };
@@ -110,21 +138,18 @@ function mapMatch(match: any, league: any, timezone: string) {
 export const matchCardController = {
   getCard: async (req: Request, res: Response) => {
     try {
-      const timezone =
-        String(req.query.timezone || config.defaultTimezone);
-
-      const ccode3 =
-        String(req.query.ccode3 || config.defaultCcode3);
+      const timezone = String(
+        req.query.timezone || config.defaultTimezone
+      );
 
       const hoje = getLocalDate(timezone);
       const ontem = addDays(hoje, -1);
       const amanha = addDays(hoje, 1);
 
-      const resultado = await fotmobService.getMatchesByDateRange(
+      const resultado = await getMatchesForCard(
         ontem,
         amanha,
-        timezone,
-        ccode3
+        timezone
       );
 
       const jogos: any[] = [];
@@ -137,10 +162,15 @@ export const matchCardController = {
 
       jogos.sort((a, b) => {
         const parseDate = (jogo: any) => {
-          const [dia, mes, ano] = (jogo.data_jogo || '').split('/');
-          const [hora, minuto] = (jogo.horario || '00:00').split(':');
+          const [dia, mes, ano] =
+            (jogo.data_jogo || '').split('/');
 
-          if (!dia || !mes || !ano) return 0;
+          const [hora, minuto] =
+            (jogo.horario || '00:00').split(':');
+
+          if (!dia || !mes || !ano) {
+            return 0;
+          }
 
           return new Date(
             Number(ano),
@@ -163,11 +193,15 @@ export const matchCardController = {
           hoje,
           amanha,
         },
-        'fotmob-card',
+        'dadosfutebol-card',
         CACHE_MEDIUM
       );
     } catch (error: any) {
-      console.error('[MatchCardController] getCard error:', error.message);
+      console.error(
+        '[MatchCardController] getCard error:',
+        error.message
+      );
+
       sendError(res, 'Failed to fetch matches for card');
     }
   },
